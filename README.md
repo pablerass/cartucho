@@ -107,6 +107,14 @@ raises. See [ADR 5](docs/adr/0005-evicting-cached-results.md).
   may store the old value again.
 - **The cache itself is synchronous.** In coroutines, reading and writing a
   `RedisBackend` blocks the event loop for the duration of the request.
+- **A saved cache that can't be loaded raises `CacheLoadError`.**
+  `MemoryBackend.load()` raises it for any problem with the file's content,
+  naming the original error and, when recognized, the likely cause. A missing
+  or unreadable file still raises `FileNotFoundError` or another `OSError`.
+  One cause is easy to hit with two-way relationships: an object whose
+  `__hash__` uses its attributes, inside a set (or as a dict key) in a
+  reference cycle, can be saved but never loaded, because pickle hashes it
+  before restoring its attributes. Use a list or a dict keyed by an id instead.
 
 ## Backends
 

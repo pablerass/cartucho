@@ -8,7 +8,7 @@ from typing import Self
 
 from ..entry import CacheEntry
 from ..params import Params
-from .base import Backend
+from .base import Backend, CacheLoadError
 
 
 class MemoryBackend(Backend):
@@ -92,12 +92,39 @@ class MemoryBackend(Backend):
 
         Raises:
             FileNotFoundError: When ``path`` doesn't exist.
+            OSError: When ``path`` can't be opened or read, e.g.
+                `PermissionError`.
+            CacheLoadError: When the file's content can't be loaded, whatever
+                the cause (corrupt file, renamed class, a hashed object in a
+                reference cycle...). The message names the original error and
+                the likely cause, and the original error is its ``__cause__``.
+                Its ``missing_class`` names the class that couldn't be found,
+                if that was the cause.
         """
 
         backend = cls()
         with Path(path).open("rb") as f:
-            backend._scopes = pickle.load(f)
+            unpickler = _Unpickler(f)
+            try:
+                backend._scopes = unpickler.load()
+            except OSError:
+                raise
+            except Exception as error:  # unpickling can raise almost anything
+                raise CacheLoadError(path, error, missing_class=unpickler.missing_class) from error
         return backend
+
+
+class _Unpickler(pickle.Unpickler):
+    """Unpickler that records the class it couldn't find, if any."""
+
+    missing_class: str | None = None
+
+    def find_class(self, module: str, name: str) -> object:
+        try:
+            return super().find_class(module, name)
+        except (ImportError, AttributeError):
+            self.missing_class = f"{module}.{name}"
+            raise
 
 
 __all__ = ["MemoryBackend"]

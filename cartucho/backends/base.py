@@ -1,6 +1,7 @@
 """The `Backend` interface every cache backend implements."""
 from __future__ import annotations
 
+import pathlib
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
 
@@ -104,4 +105,60 @@ class Backend(ABC):
         return sum(1 for _ in self.entries())
 
 
-__all__ = ["Backend"]
+class CacheLoadError(ValueError):
+    """A saved cache exists but its content can't be loaded.
+
+    Raised for every failure while decoding the content, whatever the
+    underlying cause, so callers can catch a single exception. The original
+    exception is kept as ``__cause__``. Errors opening or reading the file,
+    such as `FileNotFoundError` or `PermissionError`, are not wrapped: they
+    are `OSError` as usual.
+
+    The message names the file, the original error and, when it is
+    recognized, the likely cause:
+
+    - A class of a stored value was renamed, moved or removed, so it can't be
+      imported.
+    - An object whose ``__hash__`` uses its own attributes is in a set, or is
+      a dict key, inside a reference cycle (e.g. a game in the set of games of
+      one of its designers). Pickle hashes it before restoring those
+      attributes, so loading fails with `AttributeError`. Use a list or a dict
+      keyed by an id instead, or break the cycle.
+
+    Args:
+        path: The file that couldn't be loaded.
+        error: The original exception.
+        missing_class: Dotted name of the class that couldn't be found, when
+            that was the cause.
+
+    Attributes:
+        path: The file that couldn't be loaded.
+        missing_class: Dotted name of the class that couldn't be found, or
+            ``None`` if the failure had another cause.
+    """
+
+    def __init__(
+        self, path: str | pathlib.Path, error: BaseException, missing_class: str | None = None
+    ) -> None:
+        message = f"Unable to load cache from {path}: {type(error).__name__}: {error}"
+        if hint := _load_error_hint(error, missing_class):
+            message += f". {hint}"
+        super().__init__(message)
+        self.path = pathlib.Path(path)
+        self.missing_class = missing_class
+
+
+def _load_error_hint(error: BaseException, missing_class: str | None) -> str | None:
+    """Return the likely cause of an unpickling ``error``, if recognized."""
+    if missing_class:
+        return f"Class {missing_class} can't be found: it was probably renamed, moved or removed"
+    if isinstance(error, AttributeError):
+        return (
+            "This usually means an object whose __hash__ uses its attributes is in a set, or is a dict key, "
+            "inside a reference cycle: pickle hashes it before restoring its attributes. "
+            "Use a list or a dict keyed by an id instead, or break the cycle"
+        )
+    return None
+
+
+__all__ = ["Backend", "CacheLoadError"]

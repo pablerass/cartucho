@@ -110,9 +110,11 @@ export command in the tool.
 - Nothing changes for users: results must be picklable to be saved or used with
   Redis, the classes of results must be importable wherever entries are read,
   and saved files and Redis must only be writable by trusted parties.
-- Renaming or moving a cached class makes existing entries unreadable. Programs
-  loading a saved cache should treat a failing `load()` as an empty cache, as
-  carton does.
+- Renaming or moving a cached class makes existing entries unreadable.
+  `load()` then raises `CacheLoadError` ([ADR 6](0006-cache-load-error.md)).
+  Programs may start with an empty cache on that error, but should report it
+  loudly: silently discarding every failure hid a bug that made carton's cache
+  never load.
 - Until a new format exists, a query tool can still work on today's files if
   it runs **in the application's environment** (where its classes import), at
   the cost of loading the whole file and trusting it. That is a reasonable
